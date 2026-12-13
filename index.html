@@ -92,6 +92,9 @@
     label { display: block; font-size: 13px; font-weight: 600; color: #555; margin-bottom: 4px; margin-top: 10px; }
     input, select { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid #D1D1D6; font-size: 16px; background: #fff; }
 
+    .quick-qty { display: flex; gap: 6px; margin-top: 6px; }
+    .quick-qty button { flex: 1; padding: 7px; border: 1px solid #D1D1D6; background: #fff; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--primary); cursor: pointer; }
+
     /* Bottom Tab Bar */
     nav { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(255,255,255,0.94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 0.5px solid #C6C6C8; display: flex; padding-bottom: var(--safe-bottom); z-index: 20; }
     nav button { flex: 1; background: none; border: none; padding: 8px 0; color: var(--gray); font-size: 11px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
@@ -237,16 +240,14 @@
   </div>
 
   <script>
-    // Registro do Service Worker para funcionar offline
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
 
-    // Estado Inicial
     let db = JSON.parse(localStorage.getItem('instrutor_db')) || {
       students: [],
-      appointments: {}, // chave: "YYYY-MM-DD_HH:MM"
-      blockedDays: {},  // chave: "YYYY-MM-DD": "Motivo"
+      appointments: {},
+      blockedDays: {},
       config: { startHour: 7, endHour: 19, duration: 50 }
     };
 
@@ -263,7 +264,6 @@
       return `${y}-${m}-${d}`;
     }
 
-    // Navegação de Abas
     function switchTab(tab, btn) {
       document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
@@ -274,7 +274,6 @@
       if (tab === 'ajustes') loadConfig();
     }
 
-    // Controle de Datas
     function changeDate(days) {
       currentDate.setDate(currentDate.getDate() + days);
       renderAgenda();
@@ -295,7 +294,6 @@
       renderAgenda();
     }
 
-    // Bloqueio de Dia Inteiro (Feriado/Folga)
     function toggleDayBlock() {
       const key = formatDateKey(currentDate);
       if (db.blockedDays[key]) {
@@ -309,7 +307,6 @@
       renderAgenda();
     }
 
-    // Cálculo de Aulas do Aluno
     function getStudentStats(studentId) {
       let done = 0;
       let lost = 0;
@@ -327,7 +324,6 @@
       return { total, done, lost, scheduled, remaining };
     }
 
-    // Renderizar Agenda
     function renderAgenda() {
       const key = formatDateKey(currentDate);
       const todayKey = formatDateKey(new Date());
@@ -398,14 +394,12 @@
       }
     }
 
-    // Modal de Ações do Horário
     function openSlotModal(slotKey, timeStr) {
       const app = db.appointments[slotKey];
       document.getElementById('slot-modal-title').innerText = `Horário ${timeStr}`;
       const body = document.getElementById('slot-modal-body');
 
       if (!app) {
-        // Horário Livre
         let options = db.students.map(s => {
           const st = getStudentStats(s.id);
           return `<option value="${s.id}">${s.name} (Restam: ${st.remaining})</option>`;
@@ -415,10 +409,23 @@
           ${db.students.length > 0 ? `
             <label>Agendar Aluno:</label>
             <select id="select-student-slot">${options}</select>
-            <button class="btn btn-primary" style="margin-top:10px;" onclick="bookSlot('${slotKey}', 'agendada')">Confirmar Agendamento</button>
+            
+            <label>Quantidade de aulas seguidas (Seg a Sex):</label>
+            <input type="number" id="repeat-count" value="1" min="1" max="50" />
+            <div class="quick-qty">
+              <button type="button" onclick="document.getElementById('repeat-count').value=1">1 aula</button>
+              <button type="button" onclick="document.getElementById('repeat-count').value=5">5 aulas</button>
+              <button type="button" onclick="document.getElementById('repeat-count').value=10">10 aulas</button>
+              <button type="button" onclick="document.getElementById('repeat-count').value=20">20 aulas</button>
+            </div>
+            <span style="font-size:11px; color:#666; display:block; margin-top:4px;">
+              * Se colocar mais de 1, agenda automaticamente de segunda a sexta no horário das <b>${timeStr}</b>, pulando fins de semana, feriados ou horários já ocupados.
+            </span>
+
+            <button class="btn btn-primary" style="margin-top:12px;" onclick="bookSlot('${slotKey}', 'agendada')">Confirmar Agendamento</button>
           ` : `<p style="color:#666; font-size:14px;">Cadastre um aluno na aba <b>Alunos</b> para agendar aulas.</p>`}
           <hr style="border:0; border-top:1px solid #ddd; margin:16px 0;" />
-          <label>Ou apenas reservar / bloquear:</label>
+          <label>Ou apenas reservar / bloquear este horário:</label>
           <input type="text" id="slot-note" placeholder="Ex: Reserva p/ Carlos ou Almoço" />
           <div style="display:flex; gap:8px; margin-top:10px;">
             <button class="btn btn-warning" onclick="bookSlot('${slotKey}', 'reservada')">Reservar</button>
@@ -432,7 +439,6 @@
           <button class="btn btn-danger" onclick="clearSlot('${slotKey}')">Liberar Horário</button>
         `;
       } else {
-        // Aula Agendada / Concluída / Falta
         const st = db.students.find(s => s.id === app.studentId);
         const stats = getStudentStats(app.studentId);
         const cleanPhone = st && st.phone ? st.phone.replace(/\D/g, '') : '';
@@ -457,8 +463,34 @@
     function bookSlot(slotKey, status) {
       if (status === 'agendada') {
         const studentId = document.getElementById('select-student-slot').value;
+        const count = Math.max(1, parseInt(document.getElementById('repeat-count').value) || 1);
         if (!studentId) return;
-        db.appointments[slotKey] = { studentId, status: 'agendada' };
+
+        if (count === 1) {
+          db.appointments[slotKey] = { studentId, status: 'agendada' };
+        } else {
+          const [datePart, timeStr] = slotKey.split('_');
+          const [y, m, d] = datePart.split('-').map(Number);
+          let iterDate = new Date(y, m - 1, d);
+          
+          let booked = 0;
+          let safetyLimit = 0;
+
+          while (booked < count && safetyLimit < 365) {
+            const dayOfWeek = iterDate.getDay(); // 0 = Domingo, 6 = Sábado
+            const dKey = formatDateKey(iterDate);
+            const targetSlotKey = `${dKey}_${timeStr}`;
+
+            // Só agenda de Segunda (1) a Sexta (5), se o dia não estiver bloqueado e o horário estiver livre
+            if (dayOfWeek >= 1 && dayOfWeek <= 5 && !db.blockedDays[dKey] && !db.appointments[targetSlotKey]) {
+              db.appointments[targetSlotKey] = { studentId, status: 'agendada' };
+              booked++;
+            }
+            iterDate.setDate(iterDate.getDate() + 1);
+            safetyLimit++;
+          }
+          alert(`${booked} aulas agendadas de segunda a sexta às ${timeStr}!`);
+        }
       } else {
         const note = document.getElementById('slot-note').value;
         db.appointments[slotKey] = { status, note };
@@ -484,7 +516,6 @@
       renderAgenda();
     }
 
-    // Gestão de Alunos
     function renderStudents() {
       const query = document.getElementById('search-student').value.toLowerCase();
       const list = document.getElementById('students-list');
@@ -591,7 +622,6 @@
       renderStudents();
     }
 
-    // Configurações e Backup
     function loadConfig() {
       document.getElementById('cfg-start').value = db.config.startHour;
       document.getElementById('cfg-end').value = db.config.endHour;
@@ -637,7 +667,6 @@
       document.getElementById(id).classList.remove('open');
     }
 
-    // Inicializar
     renderAgenda();
   </script>
 </body>
